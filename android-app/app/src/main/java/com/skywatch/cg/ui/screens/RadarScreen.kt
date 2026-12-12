@@ -3,6 +3,7 @@
 package com.skywatch.cg.ui.screens
 
 import android.app.Activity
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,9 +57,11 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.skywatch.cg.R
 import com.skywatch.cg.data.radar.RadarAircraft
+import com.skywatch.cg.data.radar.RadarAirportConfig
 import com.skywatch.cg.data.radar.RadarRemoteSource
 import com.skywatch.cg.data.radar.RadarSnapshot
 import com.skywatch.cg.data.radar.hasRotationVectorSensor
+import com.skywatch.cg.data.radar.lookAzimuthDegrees
 import com.skywatch.cg.data.radar.smoothAzimuthDegrees
 import com.skywatch.cg.data.prefs.AppPreferences
 import com.skywatch.cg.ui.theme.SkyWatchColors
@@ -81,7 +85,19 @@ fun RadarScreen(
     val sensorManager = remember { context.getSystemService(SensorManager::class.java) }
     val rotationSensor = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
     var rotateWithDevice by remember { mutableStateOf(rotationSensor != null) }
-    var azimuthDegrees by remember { mutableStateOf(0f) }
+    val view = LocalView.current
+    // O sensor aponta para o norte do ímã; o radar usa o norte verdadeiro (em Campo Grande são ~15° de diferença).
+    val declinationDegrees = remember {
+        GeomagneticField(
+            RadarRemoteSource.CENTER_LATITUDE.toFloat(),
+            RadarRemoteSource.CENTER_LONGITUDE.toFloat(),
+            RadarAirportConfig.ELEVATION_METERS.toFloat(),
+            System.currentTimeMillis()
+        ).declination
+    }
+    // null até a primeira leitura: assim o radar já abre apontando certo, sem "escorregar" a partir de 0°.
+    var azimuthDegrees by remember { mutableStateOf<Float?>(null) }
+    var sensorAccuracy by remember { mutableStateOf(SensorManager.SENSOR_STATUS_ACCURACY_HIGH) }
     var keepScreenOn by remember { mutableStateOf(preferences.keepScreenOn) }
     var radarWatchEnabled by remember { mutableStateOf(preferences.radarWatchEnabled) }
     DisposableEffect(keepScreenOn) {
@@ -95,16 +111,17 @@ fun RadarScreen(
             onDispose { }
         } else {
             val rotationMatrix = FloatArray(9)
-            val orientation = FloatArray(3)
+            azimuthDegrees = null
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    SensorManager.getOrientation(rotationMatrix, orientation)
-                    val current = Math.toDegrees(orientation[0].toDouble()).toFloat()
+                    val current = lookAzimuthDegrees(rotationMatrix, view.display?.rotation ?: 0) + declinationDegrees
                     azimuthDegrees = smoothAzimuthDegrees(azimuthDegrees, current)
                 }
 
-                override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+                override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
+                    sensorAccuracy = accuracy
+                }
             }
             sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
             onDispose { sensorManager.unregisterListener(listener) }
@@ -169,7 +186,8 @@ fun RadarScreen(
             rotateWithDevice = rotateWithDevice && hasRotationVectorSensor(rotationSensor != null),
             sensorAvailable = hasRotationVectorSensor(rotationSensor != null),
             onRotateWithDeviceChanged = { rotateWithDevice = it },
-            headingDegrees = if (rotateWithDevice && rotationSensor != null) azimuthDegrees else 0f,
+            headingDegrees = if (rotateWithDevice && rotationSensor != null) azimuthDegrees ?: 0f else 0f,
+            compassNeedsCalibration = sensorAccuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW,
             onRefresh = viewModel::refresh,
             modifier = Modifier
                 .fillMaxSize()
@@ -187,6 +205,7 @@ private fun RadarContent(
     sensorAvailable: Boolean,
     onRotateWithDeviceChanged: (Boolean) -> Unit,
     headingDegrees: Float,
+    compassNeedsCalibration: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -219,6 +238,8 @@ private fun RadarContent(
             )
             if (!sensorAvailable) {
                 Text(stringResource(R.string.radar_orientation_unavailable), style = MaterialTheme.typography.labelSmall)
+            } else if (rotateWithDevice && compassNeedsCalibration) {
+                Text(stringResource(R.string.radar_orientation_calibrate), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             }
         }
 

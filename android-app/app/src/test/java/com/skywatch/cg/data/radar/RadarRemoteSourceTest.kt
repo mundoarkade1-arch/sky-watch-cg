@@ -2,8 +2,10 @@ package com.skywatch.cg.data.radar
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -60,8 +62,7 @@ class RadarRemoteSourceTest {
 
     @Test
     fun failsOverAfterRateLimit() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(429))
-        server.enqueue(MockResponse().setBody("""{"now":1793827327001,"ac":[]}"""))
+        serve("/one" to MockResponse().setResponseCode(429), "/two" to MockResponse().setBody("""{"now":1793827327001,"ac":[]}"""))
         val source = RadarRemoteSource(
             endpoints = listOf(
                 RadarEndpoint("primeira", server.url("/one").toString()),
@@ -73,8 +74,36 @@ class RadarRemoteSourceTest {
         val snapshot = source.fetchSnapshot()
 
         assertEquals("segunda", snapshot.sourceName)
-        assertEquals("/one", server.takeRequest().path)
-        assertEquals("/two", server.takeRequest().path)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun mergesAircraftFromAllSourcesKeepingFreshestPosition() = runBlocking {
+        serve(
+            "/a" to MockResponse().setBody("""{"now":2000,"ac":[{"hex":"aaa","lat":-20.4,"lon":-54.5,"seen_pos":30},{"hex":"bbb","lat":-20.4,"lon":-54.5}]}"""),
+            "/b" to MockResponse().setBody("""{"now":1000,"ac":[{"hex":"aaa","lat":-20.41,"lon":-54.51,"seen_pos":2},{"hex":"ccc","lat":-20.4,"lon":-54.5}]}""")
+        )
+        val source = RadarRemoteSource(
+            endpoints = listOf(
+                RadarEndpoint("a", server.url("/a").toString()),
+                RadarEndpoint("b", server.url("/b").toString())
+            ),
+            client = OkHttpClient()
+        )
+
+        val snapshot = source.fetchSnapshot()
+
+        assertEquals(setOf("aaa", "bbb", "ccc"), snapshot.aircraft.map { it.icaoHex }.toSet())
+        assertEquals(2.0, snapshot.aircraft.first { it.icaoHex == "aaa" }.secondsSincePosition!!, 0.001)
+        assertEquals(2000L, snapshot.observedAtMillis)
+        assertEquals("a+b", snapshot.sourceName)
+    }
+
+    private fun serve(vararg responses: Pair<String, MockResponse>) {
+        val byPath = responses.toMap()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = byPath.getValue(request.path!!)
+        }
     }
 
     @Test

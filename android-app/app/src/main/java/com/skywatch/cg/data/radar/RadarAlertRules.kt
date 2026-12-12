@@ -36,6 +36,7 @@ object RadarAlertRules {
     const val ARRIVAL_DESCENT_RATE_FPM = -300
     const val ARRIVAL_MAX_AGL_FEET = 5_000
     const val DEPARTURE_CLIMB_RATE_FPM = 500
+    const val DEPARTURE_MIN_SPEED_KNOTS = 100.0
     const val DEPARTURE_MAX_AGL_FEET = 3_500
     const val HIGH_PASSING_AGL_FEET = 20_000
     const val ALERT_COOLDOWN_MILLIS = 20 * 60 * 1_000L
@@ -74,10 +75,11 @@ object RadarAlertRules {
         }
         if (aircraft.distanceNauticalMiles <= DEPARTURE_MAX_DISTANCE_NM &&
             agl <= DEPARTURE_MAX_AGL_FEET &&
-            (rate >= DEPARTURE_CLIMB_RATE_FPM ||
+            ((rate >= DEPARTURE_CLIMB_RATE_FPM && speed >= DEPARTURE_MIN_SPEED_KNOTS) ||
                 (agl <= 100 && speed >= 80.0 && (aircraft.groundSpeedChangeKnotsPerMinute ?: 0.0) > 0.0))
         ) {
-            val runway = matchingRunway(aircraft, arrival = false) ?: return@evaluate null
+            // Saídas costumam curvar logo após a decolagem: a pista é só um rótulo, não um filtro.
+            val runway = matchingRunway(aircraft, arrival = false)
             val direction = aircraft.trackDegrees ?: return@evaluate null
             val movingAway = trend == null || trend.samples.size < 2 || trend.distanceTrend == RadarDistanceTrend.RECEDING
             val onRunway = agl <= 100 && isOnRunwayAxis(aircraft, direction)

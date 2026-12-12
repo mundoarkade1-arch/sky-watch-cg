@@ -1,6 +1,6 @@
 package com.skywatch.cg.data.radar
 
-import kotlin.math.abs
+import kotlin.math.atan2
 
 fun normalizeAzimuthDegrees(value: Float): Float = ((value % 360f) + 360f) % 360f
 
@@ -21,3 +21,15 @@ fun smoothAzimuthDegrees(previous: Float?, current: Float, factor: Float = 0.2f)
 }
 
 fun hasRotationVectorSensor(sensorAvailable: Boolean): Boolean = sensorAvailable
+
+/**
+ * Para onde a pessoa olha, em graus magnéticos, a partir da matriz de rotação do sensor.
+ * Em retrato soma o topo do celular e as costas: vale deitado ou em pé, sem salto.
+ * shortcut: em paisagem só vale com o celular em pé; deitado em paisagem não é tratado.
+ */
+fun lookAzimuthDegrees(rotationMatrix: FloatArray, displayRotation: Int): Float {
+    val portrait = displayRotation == 0
+    val east = (if (portrait) rotationMatrix[1] else 0f) - rotationMatrix[2]
+    val north = (if (portrait) rotationMatrix[4] else 0f) - rotationMatrix[5]
+    return Math.toDegrees(atan2(east.toDouble(), north.toDouble())).toFloat()
+}

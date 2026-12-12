@@ -86,4 +86,5 @@
     <string name="radar_orientation_device_active">Modo celular: cardeais e pontos giram juntos com a orientação.</string>
     <string name="radar_orientation_unavailable">Sensor de rotação ausente; usando norte para cima.</string>
     <string name="radar_look_arrow">↑ Você olha para cá</string>
+    <string name="radar_orientation_calibrate">Bússola imprecisa. Balance o celular desenhando um 8 no ar.</string>
 </resources>

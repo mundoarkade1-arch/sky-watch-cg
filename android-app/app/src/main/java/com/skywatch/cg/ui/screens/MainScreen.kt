@@ -113,7 +113,10 @@ fun MainScreen(viewModel: FlightListViewModel, radarViewModel: RadarViewModel) {
             NotificationHelper.showTextAlert(
                 context = context,
                 title = radarAlertTitle,
-                text = "Olhe para ${alert.lookDirection} · ${alert.distanceNauticalMiles.toInt()} NM",
+                text = listOfNotNull(
+                    "Olhe para ${alert.lookDirection} · ${alert.distanceNauticalMiles.toInt()} NM",
+                    alert.plannedRoute
+                ).joinToString(" · "),
                 notificationId = 9_100 + alert.type.ordinal
             )
         }

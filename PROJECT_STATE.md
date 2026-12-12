@@ -1,5 +1,12 @@
 # Estado do projeto
 
+## Radar mais confiável e bússola corrigida - 2026-12-12
+- Radar consulta adsb.lol, airplanes.live e adsb.fi ao mesmo tempo e junta as aeronaves (antes só a primeira fonte que respondia era usada); a posição mais recente de cada avião vence.
+- Decolagem não exige mais alinhamento com a pista (as saídas curvam cedo); exige velocidade mínima de 100 kt. Chegada não mudou.
+- Bússola: usa topo do celular + costas (vale deitado ou em pé), soma a declinação magnética de Campo Grande, começa na primeira leitura real e avisa quando precisa calibrar.
+- Notificação do radar inclui companhia e rota quando o callsign casa com o SIROS.
+- Build e testes NÃO foram executados nesta rodada (sem Android SDK/rede); conferir o CI.
+
 ## Clareza visual do radar - 2026-11-23
 - Desenho, pontos ADS-B, cardeais e cabeceiras 06/24 usam a mesma rotação no modo celular.
 - A seta “Você olha para cá” fica fixa como referência física da tela.

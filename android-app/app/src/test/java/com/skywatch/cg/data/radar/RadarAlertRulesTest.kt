@@ -35,7 +35,10 @@ class RadarAlertRulesTest {
     @Test fun detectsDepartureOnRunwayAndRejectsClimbingFarFromAxis() {
         val departure = RadarAlertRules.evaluate(aircraft(altitude = 2_500, rate = 700, distance = 4.0, track = 42.26, bearing = 222.26), trend(RadarDistanceTrend.RECEDING))
         assertEquals(RadarAlertType.DEPARTURE, departure?.type); assertEquals("06", departure?.runway)
-        assertNull(RadarAlertRules.evaluate(aircraft(altitude = 2_500, rate = 700, distance = 4.0, bearing = 90.0), trend(RadarDistanceTrend.RECEDING)))
+        // Saída que já curvou: continua sendo saída, só sem rótulo de pista.
+        val turned = RadarAlertRules.evaluate(aircraft(altitude = 2_500, rate = 700, distance = 4.0, track = 120.0, bearing = 300.0), trend(RadarDistanceTrend.RECEDING))
+        assertEquals(RadarAlertType.DEPARTURE, turned?.type); assertNull(turned?.runway)
+        assertNull(RadarAlertRules.evaluate(aircraft(altitude = 2_500, rate = 700, distance = 4.0, track = 42.26, bearing = 222.26, speed = 80.0), trend(RadarDistanceTrend.RECEDING)))
     }
 
     @Test fun formatsDirectionAndDeduplicates() {

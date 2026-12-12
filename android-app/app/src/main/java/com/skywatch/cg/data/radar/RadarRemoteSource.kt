@@ -1,8 +1,10 @@
 package com.skywatch.cg.data.radar
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -19,6 +21,8 @@ private class RadarHttpException(
     val retryAfterMillis: Long?,
     message: String
 ) : IOException(message)
+
+private class EndpointResult(val snapshot: RadarSnapshot? = null, val failure: String? = null)
 
 private class EndpointState {
     var lastRequestMillis = 0L
@@ -42,40 +46,49 @@ class RadarRemoteSource(
 
     private val state = ConcurrentHashMap<String, EndpointState>()
 
-    suspend fun fetchSnapshot(): RadarSnapshot = withContext(Dispatchers.IO) {
-        val failures = mutableListOf<String>()
-        for (endpoint in endpoints) {
-            val endpointState = state.getOrPut(endpoint.name) { EndpointState() }
-            val now = clockMillis()
-            if (endpointState.cooldownUntilMillis > now) {
-                failures += "${endpoint.name} em cooldown"
-                continue
-            }
-            val sinceLastRequest = now - endpointState.lastRequestMillis
-            if (endpointState.lastRequestMillis != 0L && sinceLastRequest < MIN_REQUEST_INTERVAL_MILLIS) {
-                wait(MIN_REQUEST_INTERVAL_MILLIS - sinceLastRequest)
-            }
-            endpointState.lastRequestMillis = clockMillis()
-            try {
-                val snapshot = request(endpoint)
-                endpointState.resetAfterSuccess()
-                return@withContext snapshot.copy(sourceName = endpoint.name)
-            } catch (error: RadarHttpException) {
-                if (error.statusCode == HTTP_TOO_MANY_REQUESTS) {
-                    val cooldown = error.retryAfterMillis ?: endpointState.nextBackoffMillis
-                    endpointState.cooldownUntilMillis = clockMillis() + cooldown
-                    endpointState.nextBackoffMillis = (cooldown * 2).coerceAtMost(MAX_COOLDOWN_MILLIS)
-                }
-                failures += "${endpoint.name}: ${error.message}"
-            } catch (error: IOException) {
-                failures += "${endpoint.name}: ${error.message ?: "falha de rede"}"
-            }
-        }
+    /** Consulta todas as fontes ao mesmo tempo e junta as aeronaves: cada fonte enxerga receptores diferentes. */
+    suspend fun fetchSnapshot(): RadarSnapshot = coroutineScope {
+        val results = endpoints.map { endpoint -> async(Dispatchers.IO) { query(endpoint) } }.awaitAll()
+        val snapshots = results.mapNotNull { it.snapshot }
+        if (snapshots.isNotEmpty()) return@coroutineScope mergeSnapshots(snapshots)
         val now = clockMillis()
         val retryAt = state.values.map { it.cooldownUntilMillis }.filter { it > now }.minOrNull()
         val seconds = retryAt?.let { ((it - now) + 999L) / 1000L }
-        throw RadarUnavailableException(seconds, failures.joinToString("; "))
+        throw RadarUnavailableException(seconds, results.mapNotNull { it.failure }.joinToString("; "))
     }
+
+    private suspend fun query(endpoint: RadarEndpoint): EndpointResult {
+        val endpointState = state.getOrPut(endpoint.name) { EndpointState() }
+        val now = clockMillis()
+        if (endpointState.cooldownUntilMillis > now) return EndpointResult(failure = "${endpoint.name} em cooldown")
+        val sinceLastRequest = now - endpointState.lastRequestMillis
+        if (endpointState.lastRequestMillis != 0L && sinceLastRequest < MIN_REQUEST_INTERVAL_MILLIS) {
+            wait(MIN_REQUEST_INTERVAL_MILLIS - sinceLastRequest)
+        }
+        endpointState.lastRequestMillis = clockMillis()
+        return try {
+            val snapshot = request(endpoint)
+            endpointState.resetAfterSuccess()
+            EndpointResult(snapshot = snapshot.copy(sourceName = endpoint.name))
+        } catch (error: RadarHttpException) {
+            if (error.statusCode == HTTP_TOO_MANY_REQUESTS) {
+                val cooldown = error.retryAfterMillis ?: endpointState.nextBackoffMillis
+                endpointState.cooldownUntilMillis = clockMillis() + cooldown
+                endpointState.nextBackoffMillis = (cooldown * 2).coerceAtMost(MAX_COOLDOWN_MILLIS)
+            }
+            EndpointResult(failure = "${endpoint.name}: ${error.message}")
+        } catch (error: IOException) {
+            EndpointResult(failure = "${endpoint.name}: ${error.message ?: "falha de rede"}")
+        }
+    }
+
+    /** Mesma aeronave em várias fontes: fica a posição mais recente. */
+    private fun mergeSnapshots(snapshots: List<RadarSnapshot>): RadarSnapshot = RadarSnapshot(
+        observedAtMillis = snapshots.maxOf { it.observedAtMillis },
+        aircraft = snapshots.flatMap { it.aircraft }.groupBy { it.icaoHex }.values
+            .map { group -> group.minBy { it.secondsSincePosition ?: Double.MAX_VALUE } },
+        sourceName = snapshots.joinToString("+") { it.sourceName }
+    )
 
     private fun request(endpoint: RadarEndpoint): RadarSnapshot {
         val request = Request.Builder().url(endpoint.url).header("User-Agent", USER_AGENT).build()
