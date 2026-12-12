@@ -1,5 +1,7 @@
 <resources>
     <!-- Tema nativo do Android sem ActionBar. O visual é 100% Jetpack Compose -->
     <style name="Theme.SkyWatchCG" parent="android:style/Theme.Material.NoActionBar">
+        <!-- Mesmo azul-noite do app: sem piscada cinza ao abrir -->
+        <item name="android:windowBackground">#0B1220</item>
     </style>
 </resources>

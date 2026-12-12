@@ -27,7 +27,7 @@ fun SegmentedTabRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(48.dp),
+            .height(56.dp),
         color = SkyWatchColors.Surface,
         shape = RoundedCornerShape(16.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, SkyWatchColors.Border)
@@ -85,8 +85,8 @@ private fun TabItem(
     ) {
         Text(
             text = "$label\n$count",
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = if (selected) selectedColor else SkyWatchColors.OnSurfaceVariant
         )

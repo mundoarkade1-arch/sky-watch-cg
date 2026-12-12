@@ -35,7 +35,7 @@ fun FlightCard(
     val cityDisplay = formatAirportDisplay(city, code)
     val airlineDisplay = formatAirlineName(flight.airline)
 
-    val alpha = if (isDimmed) 0.5f else 1f
+    val alpha = if (isDimmed) 0.65f else 1f
 
     Surface(
         modifier = Modifier
@@ -72,7 +72,7 @@ fun FlightCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isArrival) SkyWatchColors.ArrivalAccent else SkyWatchColors.DepartureAccent,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp
+                        fontSize = 11.sp
                     )
                 }
 
@@ -101,7 +101,7 @@ fun FlightCard(
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "SIROS",
+                    text = "PREVISTO",
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
