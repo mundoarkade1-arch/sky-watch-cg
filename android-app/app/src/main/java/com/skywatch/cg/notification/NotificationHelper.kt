@@ -177,6 +177,7 @@ object NotificationHelper {
             .setContentIntent(pendingIntent)
             .setSilent(!AppPreferences.getInstance(context).soundVibration)
             .setAutoCancel(true)
+            .setTimeoutAfter(5 * 60_000L) // alerta do radar/teste some em 5 minutos
             .build()
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .notify(notificationId, notification)

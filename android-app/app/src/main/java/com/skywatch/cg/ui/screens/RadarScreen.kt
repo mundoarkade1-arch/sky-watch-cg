@@ -209,7 +209,7 @@ private fun RadarContent(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var rangeNm by remember { mutableStateOf(15.0) }
+    var rangeNm by remember { mutableStateOf(50.0) }
     LazyColumn(
         modifier = modifier,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),

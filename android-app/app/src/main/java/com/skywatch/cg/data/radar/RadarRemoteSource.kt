@@ -11,7 +11,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-data class RadarEndpoint(val name: String, val url: String)
+data class RadarEndpoint(val name: String, val url: String, val minIntervalMillis: Long = 1_000L)
 
 class RadarUnavailableException(val retryAfterSeconds: Long?, details: String) :
     IOException("Fontes indisponíveis: $details")
@@ -62,6 +62,10 @@ class RadarRemoteSource(
         val now = clockMillis()
         if (endpointState.cooldownUntilMillis > now) return EndpointResult(failure = "${endpoint.name} em cooldown")
         val sinceLastRequest = now - endpointState.lastRequestMillis
+        // Fontes com cota diária são puladas (sem travar as outras) até o intervalo vencer.
+        if (endpoint.minIntervalMillis > MIN_REQUEST_INTERVAL_MILLIS &&
+            endpointState.lastRequestMillis != 0L && sinceLastRequest < endpoint.minIntervalMillis
+        ) return EndpointResult(failure = "${endpoint.name} aguardando intervalo")
         if (endpointState.lastRequestMillis != 0L && sinceLastRequest < MIN_REQUEST_INTERVAL_MILLIS) {
             wait(MIN_REQUEST_INTERVAL_MILLIS - sinceLastRequest)
         }
@@ -99,7 +103,12 @@ class RadarRemoteSource(
                 throw RadarHttpException(response.code, retryAfter, "Fonte ADS-B respondeu HTTP ${response.code}")
             }
             val body = response.body?.string() ?: throw IOException("Fonte ADS-B retornou resposta vazia")
-            return RadarSnapshotParser.parse(body, CENTER_LATITUDE, CENTER_LONGITUDE)
+            // Aceita "aircraft" no lugar de "ac" e horário em segundos no lugar de milissegundos.
+            val snapshot = RadarSnapshotParser.parse(
+                body.replaceFirst("\"aircraft\":", "\"ac\":"), CENTER_LATITUDE, CENTER_LONGITUDE
+            )
+            val time = snapshot.observedAtMillis
+            return if (time in 1_000_000_000L..99_999_999_999L) snapshot.copy(observedAtMillis = time * 1000) else snapshot
         }
     }
 
@@ -112,10 +121,10 @@ class RadarRemoteSource(
         const val MIN_REQUEST_INTERVAL_MILLIS = 1_000L
         const val MAX_COOLDOWN_MILLIS = 5 * 60 * 1_000L
         const val DEFAULT_URL = "https://api.adsb.lol/v2/point/$CENTER_LATITUDE/$CENTER_LONGITUDE/$RANGE_NAUTICAL_MILES"
+        // airplanes.live saiu: passou a responder 403 para quem não tem antena cadastrada.
         val DEFAULT_ENDPOINTS = listOf(
-            RadarEndpoint("adsb.lol", DEFAULT_URL),
-            RadarEndpoint("airplanes.live", "https://api.airplanes.live/v2/point/$CENTER_LATITUDE/$CENTER_LONGITUDE/$RANGE_NAUTICAL_MILES"),
-            RadarEndpoint("adsb.fi", "https://opendata.adsb.fi/api/v2/lat/$CENTER_LATITUDE/lon/$CENTER_LONGITUDE/dist/$RANGE_NAUTICAL_MILES")
+            RadarEndpoint("adsb.fi", "https://opendata.adsb.fi/api/v2/lat/$CENTER_LATITUDE/lon/$CENTER_LONGITUDE/dist/$RANGE_NAUTICAL_MILES"),
+            RadarEndpoint("adsb.lol", DEFAULT_URL, minIntervalMillis = 3 * 60_000L)
         )
         private val DEFAULT_CLIENT = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
