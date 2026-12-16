@@ -108,20 +108,44 @@ fun MainScreen(viewModel: FlightListViewModel, radarViewModel: RadarViewModel) {
         }
     }
 
-    LaunchedEffect(radarState.radarAnnouncement) {
-        radarState.radarAnnouncement?.let { alert ->
-            NotificationHelper.showTextAlert(
-                context = context,
-                title = radarAlertTitle,
-                text = listOfNotNull(
-                    "Olhe para ${alert.lookDirection} · ${alert.distanceNauticalMiles.toInt()} NM",
-                    alert.plannedRoute
-                ).joinToString(" · "),
-                notificationId = 9_100 + alert.type.ordinal
-            )
+    // Vigia do radar em qualquer tela: cada avião avisa uma vez a cada 20 minutos.
+    val alertedAt = remember { mutableMapOf<String, Long>() }
+    var radarPopup by remember { mutableStateOf<String?>(null) }
+    val rootView = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(radarState.snapshot) {
+        val watching = com.skywatch.cg.data.prefs.AppPreferences.getInstance(context).radarWatchEnabled
+        rootView.keepScreenOn = watching // tela apagada pararia o radar
+        if (!watching) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val found = radarState.snapshot?.aircraft.orEmpty().mapNotNull { plane ->
+            val movement = movementText(plane) ?: return@mapNotNull null
+            val age = plane.secondsSincePosition ?: return@mapNotNull null
+            if (age > 60 || now - (alertedAt[plane.icaoHex] ?: 0L) < 20 * 60_000L) return@mapNotNull null
+            alertedAt[plane.icaoHex] = now
+            "${plane.callsign ?: "Avião sem identificação"}\n$movement\n" +
+                "Olhe para ${com.skywatch.cg.data.radar.directionForBearing(plane.bearingDegrees)}"
+        }
+        if (found.isNotEmpty()) {
+            val message = found.joinToString("\n\n")
+            radarPopup = message
+            NotificationHelper.showTextAlert(context, radarAlertTitle, message, 9_100)
         }
     }
-    
+    LaunchedEffect(radarPopup) {
+        if (radarPopup != null) {
+            kotlinx.coroutines.delay(60_000L)
+            radarPopup = null
+        }
+    }
+    radarPopup?.let { message ->
+        AlertDialog(
+            onDismissRequest = { radarPopup = null },
+            title = { Text("✈ Avião no radar", style = MaterialTheme.typography.headlineMedium) },
+            text = { Text(message, style = MaterialTheme.typography.titleLarge) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { radarPopup = null }) { Text("OK") } }
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     NavHost(navController, startDestination = "voos") {
         composable("voos") {

@@ -459,7 +459,7 @@ private fun RadarAircraftCard(aircraft: RadarAircraft) {
 }
 
 /** Chegando ou saindo de CGR, com o tempo aproximado em linha reta. null = só passando ou sem dados. */
-private fun movementText(aircraft: RadarAircraft): String? {
+internal fun movementText(aircraft: RadarAircraft): String? {
     val altitude = aircraft.altitudeFeet ?: return null
     val speed = aircraft.groundSpeedKnots?.takeIf { it >= 60.0 } ?: return null
     if (altitude - RadarAirportConfig.ELEVATION_FEET > 12_000) return null
