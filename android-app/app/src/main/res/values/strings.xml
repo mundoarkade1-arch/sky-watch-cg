@@ -51,7 +51,7 @@
     <string name="radar_refresh">Atualizar observações ADS-B</string>
     <string name="radar_disclaimer">Posições ADS-B observadas, não são horários planejados nem confirmação operacional. Callsign é transmitido pela aeronave e não comprova companhia ou voo.</string>
     <string name="radar_retry">Tentar novamente</string>
-    <string name="radar_empty">Nenhuma observação ADS-B com posição foi retornada nesta consulta. Isso não prova que não há aeronaves na região.</string>
+    <string name="radar_empty">Nenhum avião chegando ou saindo foi captado agora. O radar pode não enxergar todos.</string>
     <string name="radar_aircraft_count">Observações com posição: %1$d</string>
     <string name="radar_center_marker">CGR · SBCG</string>
     <string name="radar_snapshot_time">Dados da fonte consultados às %1$s (horário de Campo Grande)</string>

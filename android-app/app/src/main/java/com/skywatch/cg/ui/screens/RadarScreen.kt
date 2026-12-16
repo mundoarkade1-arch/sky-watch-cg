@@ -3,11 +3,6 @@
 package com.skywatch.cg.ui.screens
 
 import android.app.Activity
-import android.hardware.GeomagneticField
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,11 +38,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -58,11 +51,7 @@ import androidx.navigation.NavController
 import com.skywatch.cg.R
 import com.skywatch.cg.data.radar.RadarAircraft
 import com.skywatch.cg.data.radar.RadarAirportConfig
-import com.skywatch.cg.data.radar.RadarRemoteSource
 import com.skywatch.cg.data.radar.RadarSnapshot
-import com.skywatch.cg.data.radar.hasRotationVectorSensor
-import com.skywatch.cg.data.radar.lookAzimuthDegrees
-import com.skywatch.cg.data.radar.smoothAzimuthDegrees
 import com.skywatch.cg.data.prefs.AppPreferences
 import com.skywatch.cg.ui.theme.SkyWatchColors
 import com.skywatch.cg.ui.viewmodel.RadarViewModel
@@ -82,22 +71,6 @@ fun RadarScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val preferences = remember { AppPreferences.getInstance(context) }
-    val sensorManager = remember { context.getSystemService(SensorManager::class.java) }
-    val rotationSensor = remember { sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
-    var rotateWithDevice by remember { mutableStateOf(rotationSensor != null) }
-    val view = LocalView.current
-    // O sensor aponta para o norte do ímã; o radar usa o norte verdadeiro (em Campo Grande são ~15° de diferença).
-    val declinationDegrees = remember {
-        GeomagneticField(
-            RadarRemoteSource.CENTER_LATITUDE.toFloat(),
-            RadarRemoteSource.CENTER_LONGITUDE.toFloat(),
-            RadarAirportConfig.ELEVATION_METERS.toFloat(),
-            System.currentTimeMillis()
-        ).declination
-    }
-    // null até a primeira leitura: assim o radar já abre apontando certo, sem "escorregar" a partir de 0°.
-    var azimuthDegrees by remember { mutableStateOf<Float?>(null) }
-    var sensorAccuracy by remember { mutableStateOf(SensorManager.SENSOR_STATUS_ACCURACY_HIGH) }
     var keepScreenOn by remember { mutableStateOf(preferences.keepScreenOn) }
     var radarWatchEnabled by remember { mutableStateOf(preferences.radarWatchEnabled) }
     DisposableEffect(keepScreenOn) {
@@ -106,28 +79,6 @@ fun RadarScreen(
         else window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    DisposableEffect(rotationSensor, rotateWithDevice) {
-        if (!rotateWithDevice || rotationSensor == null || sensorManager == null) {
-            onDispose { }
-        } else {
-            val rotationMatrix = FloatArray(9)
-            azimuthDegrees = null
-            val listener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    val current = lookAzimuthDegrees(rotationMatrix, view.display?.rotation ?: 0) + declinationDegrees
-                    azimuthDegrees = smoothAzimuthDegrees(azimuthDegrees, current)
-                }
-
-                override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
-                    sensorAccuracy = accuracy
-                }
-            }
-            sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
-            onDispose { sensorManager.unregisterListener(listener) }
-        }
-    }
-
     LaunchedEffect(viewModel) {
         viewModel.refresh()
     }
@@ -183,11 +134,6 @@ fun RadarScreen(
                 radarWatchEnabled = it
                 preferences.radarWatchEnabled = it
             },
-            rotateWithDevice = rotateWithDevice && hasRotationVectorSensor(rotationSensor != null),
-            sensorAvailable = hasRotationVectorSensor(rotationSensor != null),
-            onRotateWithDeviceChanged = { rotateWithDevice = it },
-            headingDegrees = if (rotateWithDevice && rotationSensor != null) azimuthDegrees ?: 0f else 0f,
-            compassNeedsCalibration = sensorAccuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW,
             onRefresh = viewModel::refresh,
             modifier = Modifier
                 .fillMaxSize()
@@ -201,11 +147,6 @@ private fun RadarContent(
     uiState: RadarUiState,
     radarWatchEnabled: Boolean,
     onRadarWatchChanged: (Boolean) -> Unit,
-    rotateWithDevice: Boolean,
-    sensorAvailable: Boolean,
-    onRotateWithDeviceChanged: (Boolean) -> Unit,
-    headingDegrees: Float,
-    compassNeedsCalibration: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -215,34 +156,6 @@ private fun RadarContent(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onRotateWithDeviceChanged(false) }) {
-                    Text(stringResource(R.string.radar_orientation_north))
-                }
-                Button(onClick = { onRotateWithDeviceChanged(true) }, enabled = sensorAvailable) {
-                    Text(stringResource(R.string.radar_orientation_device))
-                }
-            }
-            Text(
-                text = stringResource(
-                    if (rotateWithDevice && sensorAvailable) {
-                        R.string.radar_orientation_device_active
-                    } else {
-                        R.string.radar_orientation_north_active
-                    }
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            if (!sensorAvailable) {
-                Text(stringResource(R.string.radar_orientation_unavailable), style = MaterialTheme.typography.labelSmall)
-            } else if (rotateWithDevice && compassNeedsCalibration) {
-                Text(stringResource(R.string.radar_orientation_calibrate), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-            }
-        }
-
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(5.0, 15.0, 50.0).forEach { option ->
@@ -319,8 +232,8 @@ private fun RadarContent(
                 }
             }
         } else if (snapshot != null) {
-            val visibleAircraft = snapshot.aircraft.filter { it.distanceNauticalMiles <= rangeNm }
-            item { RadarScope(snapshot.copy(aircraft = visibleAircraft), rangeNm, headingDegrees, rotateWithDevice && sensorAvailable) }
+            val visibleAircraft = snapshot.aircraft.filter { it.distanceNauticalMiles <= rangeNm && movementText(it) != null }
+            item { RadarScope(snapshot.copy(aircraft = visibleAircraft), rangeNm) }
             item {
                 Text(
                     text = stringResource(R.string.radar_airport_legend),
@@ -369,7 +282,7 @@ private fun RadarContent(
 }
 
 @Composable
-private fun RadarScope(snapshot: RadarSnapshot, rangeNm: Double, headingDegrees: Float, showLookArrow: Boolean) {
+private fun RadarScope(snapshot: RadarSnapshot, rangeNm: Double) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -382,13 +295,7 @@ private fun RadarScope(snapshot: RadarSnapshot, rangeNm: Double, headingDegrees:
                 .padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            // A rosa inteira gira junto: desenho, pontos, cardeais e cabeceiras.
-            // Isso evita que os rótulos fiquem presos à tela enquanto o radar gira.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { rotationZ = -headingDegrees }
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2, size.height / 2)
                 val radius = size.minDimension * 0.44f
@@ -462,9 +369,6 @@ private fun RadarScope(snapshot: RadarSnapshot, rangeNm: Double, headingDegrees:
                 fontWeight = FontWeight.Bold
             )
             }
-            if (showLookArrow) {
-                Text(stringResource(R.string.radar_look_arrow), Modifier.align(Alignment.TopCenter).padding(top = 18.dp), color = SkyWatchColors.DepartureAccent, fontSize = 22.sp)
-            }
         }
         Row(
             modifier = Modifier
@@ -523,6 +427,9 @@ private fun RadarAircraftCard(aircraft: RadarAircraft) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            movementText(aircraft)?.let {
+                Text(it, style = MaterialTheme.typography.titleSmall, color = SkyWatchColors.DepartureAccent)
+            }
             val altitude = aircraft.altitudeFeet?.let {
                 stringResource(R.string.radar_altitude, it)
             } ?: stringResource(R.string.radar_altitude_unknown)
@@ -549,4 +456,22 @@ private fun RadarAircraftCard(aircraft: RadarAircraft) {
             }
         }
     }
+}
+
+/** Chegando ou saindo de CGR, com o tempo aproximado em linha reta. null = só passando ou sem dados. */
+private fun movementText(aircraft: RadarAircraft): String? {
+    val altitude = aircraft.altitudeFeet ?: return null
+    val speed = aircraft.groundSpeedKnots?.takeIf { it >= 60.0 } ?: return null
+    if (altitude - RadarAirportConfig.ELEVATION_FEET > 12_000) return null
+    val rate = aircraft.barometricRateFeetPerMinute ?: aircraft.geometricRateFeetPerMinute ?: 0
+    // Voando nivelado: decide pelo rumo (de frente para o aeroporto = chegando).
+    val headingAway = aircraft.trackDegrees?.let { cos(Math.toRadians(it - aircraft.bearingDegrees)) }
+    val arriving = when {
+        rate <= -250 -> true
+        rate >= 250 -> false
+        headingAway != null -> headingAway < 0
+        else -> return null
+    }
+    val minutes = (aircraft.distanceNauticalMiles / speed * 60).toInt().coerceAtLeast(1)
+    return if (arriving) "Chegando · a ~$minutes min do aeroporto" else "Saindo · deixou o aeroporto há ~$minutes min"
 }
